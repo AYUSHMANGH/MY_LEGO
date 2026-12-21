@@ -504,7 +504,8 @@
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     // ----- App State -----
-    let setsData = [];
+    const LOCAL_STORAGE_KEY = 'brickvault.collection.v1';
+    let setsData = loadLocalCollection();
     let currentFilter = 'All';
     let searchQuery = '';
     let db = null;
@@ -512,6 +513,31 @@
     let currentUser = null;
     let appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
     let pendingDeleteId = null;
+
+    function loadLocalCollection() {
+      try {
+        const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
+        const parsed = saved ? JSON.parse(saved) : [];
+        return Array.isArray(parsed)
+          ? parsed.filter((item) => item && item.setNumber).map((item) => ({
+              ...item,
+              id: item.id || `local-${item.setNumber}`
+            }))
+          : [];
+      } catch (err) {
+        console.warn('Could not load the saved local collection:', err);
+        return [];
+      }
+    }
+
+    function persistLocalCollection() {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(setsData));
+      } catch (err) {
+        console.error('Could not save the local collection:', err);
+        showToast('Could not save on this device. Export a backup to keep your changes.', 'error');
+      }
+    }
 
     // Preview cycle state
     let activeCandidates = [];
@@ -789,8 +815,8 @@
     async function initFirebase() {
       try {
         if (typeof __firebase_config === 'undefined') {
-          setSyncBadge('Local Mode', 'amber');
-          showToast('Running in temporary in-memory mode.', 'info');
+          setSyncBadge('Saved on this device', 'amber');
+          showToast('Your collection is saved in this browser on this device.', 'info');
           return;
         }
         const firebaseConfig = JSON.parse(__firebase_config);
@@ -878,6 +904,7 @@
           await addDoc(getCollectionRef(), newSet);
         } else {
           setsData.unshift({ id: 'local-' + Date.now(), ...newSet });
+          persistLocalCollection();
           renderApp();
         }
 
@@ -1123,6 +1150,7 @@
           await updateDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'lego_sets', id), updated);
         } else {
           Object.assign(item, updated);
+          persistLocalCollection();
           renderApp();
         }
         closeEditModal();
@@ -1164,6 +1192,7 @@
           await deleteDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'lego_sets', id));
         } else {
           setsData = setsData.filter((s) => s.id !== id);
+          persistLocalCollection();
           renderApp();
         }
         showToast('Set removed from vault.', 'info');
@@ -1218,6 +1247,7 @@
           }
           importedCount++;
         }
+        if (!db || !currentUser) persistLocalCollection();
         renderApp();
         showToast(`Imported ${importedCount} sets!`, 'success');
       } catch (err) {
